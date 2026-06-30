@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Arsip Digital Kelurahan Kinilow</title>
+    <meta name="description" content="Website arsip digital dan data administrasi Kelurahan Kinilow berbasis Google Sheets dan Google Drive.">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="assets/css/style.css" rel="stylesheet">
+</head>
+<body>
+<nav class="navbar navbar-expand-lg bg-success navbar-dark shadow-sm">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="#dashboard" data-nav="dashboard">
+            <i class="bi bi-archive-fill me-2"></i>Arsip Kinilow
+        </a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNavbar">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="mainNavbar">
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0 d-none" data-auth-menu>
+                <li class="nav-item"><a class="nav-link" href="#dashboard" data-nav="dashboard"><i class="bi bi-speedometer2 me-1"></i>Dashboard</a></li>
+                <li class="nav-item"><a class="nav-link" href="#arsip" data-nav="arsip"><i class="bi bi-folder2-open me-1"></i>Data Arsip</a></li>
+                <li class="nav-item"><a class="nav-link" href="#tambah" data-nav="tambah"><i class="bi bi-plus-circle me-1"></i>Tambah Arsip</a></li>
+            </ul>
+            <div class="d-none" data-auth-actions>
+                <span class="text-white-50 small me-3" data-current-user></span>
+                <button class="btn btn-outline-light btn-sm" type="button" id="btnLogout"><i class="bi bi-box-arrow-right me-1"></i>Keluar</button>
+            </div>
+        </div>
+    </div>
+</nav>
+
+<main class="container-fluid py-4">
+    <section id="loginPage" class="login-wrapper">
+        <div class="card login-card">
+            <div class="card-body p-4 p-md-5">
+                <div class="text-center mb-4">
+                    <div class="display-5 text-success"><i class="bi bi-archive-fill"></i></div>
+                    <h1 class="h4 fw-bold mb-1">Arsip Digital Kelurahan Kinilow</h1>
+                    <p class="text-muted mb-0">Masuk untuk mengelola arsip dan data administrasi.</p>
+                </div>
+                <div class="alert alert-warning small">
+                    Login pada versi GitHub Pages bersifat sederhana karena halaman ini statis. Untuk produksi yang lebih aman, gunakan versi PHP/hosting server.
+                </div>
+                <form id="loginForm" autocomplete="off">
+                    <div class="mb-3">
+                        <label class="form-label">Username</label>
+                        <input class="form-control" type="text" id="loginUsername" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Password</label>
+                        <input class="form-control" type="password" id="loginPassword" required>
+                    </div>
+                    <button class="btn btn-success w-100" type="submit"><i class="bi bi-box-arrow-in-right me-1"></i>Masuk</button>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <div id="appShell" class="d-none">
+        <div id="alertArea"></div>
+
+        <section id="page-dashboard" class="section-page active">
+            <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between mb-4 gap-3">
+                <div>
+                    <h1 class="page-title h3 mb-1">Dashboard</h1>
+                    <p class="text-muted mb-0">Ringkasan arsip digital Kelurahan Kinilow.</p>
+                </div>
+                <button class="btn btn-outline-success" type="button" id="btnRefresh"><i class="bi bi-arrow-clockwise me-1"></i>Muat Ulang</button>
+            </div>
+
+            <div class="row g-3 mb-4">
+                <div class="col-md-3">
+                    <div class="card card-stat"><div class="card-body d-flex align-items-center gap-3"><div class="icon-box"><i class="bi bi-folder2-open"></i></div><div><div class="text-muted small">Total Arsip</div><div class="h3 mb-0" data-stat="total">0</div></div></div></div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card card-stat"><div class="card-body d-flex align-items-center gap-3"><div class="icon-box"><i class="bi bi-calendar3"></i></div><div><div class="text-muted small">Tahun Berbeda</div><div class="h3 mb-0" data-stat="years">0</div></div></div></div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card card-stat"><div class="card-body d-flex align-items-center gap-3"><div class="icon-box"><i class="bi bi-tags"></i></div><div><div class="text-muted small">Kategori</div><div class="h3 mb-0" data-stat="categories">0</div></div></div></div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card card-stat"><div class="card-body d-flex align-items-center gap-3"><div class="icon-box"><i class="bi bi-clock-history"></i></div><div><div class="text-muted small">Arsip Terbaru</div><div class="h6 mb-0 text-truncate" data-stat="latest">-</div></div></div></div>
+                </div>
+            </div>
+
+            <div class="row g-4">
+                <div class="col-lg-6">
+                    <div class="card border-0 shadow-sm">
+                        <div class="card-header bg-white fw-semibold">Jumlah Arsip per Kategori</div>
+                        <div class="card-body p-0"><div class="table-responsive"><table class="table mb-0"><thead class="table-light"><tr><th>Kategori</th><th class="text-end">Jumlah</th></tr></thead><tbody id="categorySummaryBody"></tbody></table></div></div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card border-0 shadow-sm">
+                        <div class="card-header bg-white fw-semibold">Arsip Terbaru</div>
+                        <div class="card-body p-0"><div class="table-responsive"><table class="table mb-0"><thead class="table-light"><tr><th>Tanggal</th><th>Judul</th><th>Kategori</th></tr></thead><tbody id="latestBody"></tbody></table></div></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="page-arsip" class="section-page">
+            <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between mb-4 gap-3">
+                <div>
+                    <h1 class="page-title h3 mb-1">Data Arsip</h1>
+                    <p class="text-muted mb-0">Cari, lihat, edit, dan hapus arsip digital.</p>
+                </div>
+                <button class="btn btn-success" type="button" data-nav="tambah"><i class="bi bi-plus-circle me-1"></i>Tambah Arsip</button>
+            </div>
+
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-lg-6">
+                            <label class="form-label">Pencarian</label>
+                            <input type="search" class="form-control" placeholder="Cari judul, nomor dokumen, deskripsi, pengunggah..." id="searchInput">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Kategori</label>
+                            <select class="form-select" id="categoryFilter"><option value="">Semua Kategori</option></select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Tahun</label>
+                            <select class="form-select" id="yearFilter"><option value="">Semua Tahun</option></select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card border-0 shadow-sm">
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead class="table-light">
+                            <tr>
+                                <th>No</th><th>Tanggal Dokumen</th><th>Tahun</th><th>Kategori</th><th>Nomor Dokumen</th><th>Judul Arsip</th><th>Status</th><th>Aksi</th>
+                            </tr>
+                            </thead>
+                            <tbody id="archiveTableBody"></tbody>
+                        </table>
+                    </div>
+                    <div class="empty-state m-3 text-center text-muted d-none" id="emptyFilter">Tidak ada arsip yang sesuai.</div>
+                </div>
+            </div>
+        </section>
+
+        <section id="page-tambah" class="section-page">
+            <div class="mb-4">
+                <h1 class="page-title h3 mb-1" id="formTitle">Tambah Arsip</h1>
+                <p class="text-muted mb-0">Isi metadata arsip dan unggah file ke Google Drive.</p>
+            </div>
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <form id="archiveForm">
+                        <input type="hidden" id="archiveId">
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label form-required">Tanggal Dokumen</label>
+                                <input class="form-control" type="date" id="tanggalDokumen" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label form-required">Tahun</label>
+                                <input class="form-control" type="number" id="tahun" min="1900" max="2100" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label form-required">Kategori</label>
+                                <select class="form-select" id="kategori" required></select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Nomor Dokumen</label>
+                                <input class="form-control" type="text" id="nomorDokumen" placeholder="Contoh: 001/KINILOW/VII/2026">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label form-required">Judul Arsip</label>
+                                <input class="form-control" type="text" id="judulArsip" required>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">Deskripsi</label>
+                                <textarea class="form-control" id="deskripsi" rows="3"></textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Pengunggah</label>
+                                <input class="form-control" type="text" id="pengunggah" placeholder="Nama staff/admin">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Status</label>
+                                <select class="form-select" id="status"><option>Aktif</option><option>Diarsipkan</option></select>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label" id="fileLabel">File Arsip <span class="text-danger" id="fileRequiredMark">*</span></label>
+                                <input class="form-control" type="file" id="fileArsip" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.zip,.rar">
+                                <div class="form-text">Maksimal sesuai pengaturan <code>MAX_UPLOAD_BYTES</code> di <code>assets/js/config.js</code>. File baru wajib saat tambah, opsional saat edit.</div>
+                            </div>
+                        </div>
+                        <div class="d-flex gap-2 mt-4">
+                            <button class="btn btn-success" type="submit" id="btnSave"><i class="bi bi-save me-1"></i>Simpan Arsip</button>
+                            <button class="btn btn-outline-secondary" type="button" id="btnResetForm"><i class="bi bi-x-circle me-1"></i>Batal</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </section>
+    </div>
+</main>
+
+<div class="modal fade" id="detailModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Detail Arsip</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body" id="detailBody"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="assets/js/config.js"></script>
+<script src="assets/js/app.js"></script>
+</body>
+</html>
