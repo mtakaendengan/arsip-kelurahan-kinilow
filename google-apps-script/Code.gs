@@ -16,10 +16,15 @@ const SPREADSHEET_ID = '1u1ft8Aj1tkFxz10J0SbA4k02Yc98-Eo00sipa3qSXxc';
 const ROOT_FOLDER_ID = '1WcPMEygKzkQ7itbxaTjEoLfzBf7R4beT';
 const API_TOKEN = 'kinilow-token-9xK27mPq2026';
 const SHEET_NAME = 'Arsip';
+const API_VERSION = 'public-endpoint-v3-2026-07-01';
+
+// Jika true, request baca data tanpa token yang tidak sengaja masuk ke action lama listArchives
+// tetap dibalas dengan data publik, bukan Token tidak valid.
+const ALLOW_PUBLIC_FALLBACK_ON_INVALID_TOKEN = true;
 
 // Jika true, file yang diunggah akan bisa dibuka oleh siapa saja yang memiliki link.
 // Untuk fitur preview publik di GitHub Pages, gunakan true atau atur izin folder/file Google Drive agar dapat dilihat pengunjung.
-const MAKE_FILES_PUBLIC = false;
+const MAKE_FILES_PUBLIC = true;
 
 const HEADERS = [
   'ID Arsip',
@@ -44,16 +49,26 @@ function setup() {
 }
 
 function doGet(e) {
-  const action = ((e && e.parameter && e.parameter.action) || 'listPublicArchives').trim();
+  const params = (e && e.parameter) ? e.parameter : {};
+  const action = normalizeAction_(params.action || 'listPublicArchives');
+
+  if (action === 'apiStatus') {
+    return json_(apiStatus_());
+  }
 
   // Aksi publik: tidak butuh token dan tidak mengirim kode/nomor dokumen.
-  if (action === 'listPublicArchives') {
+  if (isPublicReadAction_(action)) {
     return json_(listPublicArchives_());
   }
 
-  const token = (e && e.parameter && e.parameter.token) || '';
+  const token = params.token || '';
   if (token !== API_TOKEN) {
-    return json_({ success: false, message: 'Token tidak valid.', data: [] });
+    // Kompatibilitas: jika frontend/browser lama masih memanggil listArchives tanpa token,
+    // tetap balas data publik agar pengunjung tidak terhenti oleh pesan Token tidak valid.
+    if (ALLOW_PUBLIC_FALLBACK_ON_INVALID_TOKEN && action === 'listArchives') {
+      return json_(listPublicArchives_());
+    }
+    return json_({ success: false, message: 'Token tidak valid.', version: API_VERSION, data: [] });
   }
 
   if (action === 'listArchives') {
@@ -61,30 +76,38 @@ function doGet(e) {
   }
 
   if (action === 'getArchive') {
-    return json_(getArchive_(e.parameter.id || ''));
+    return json_(getArchive_(params.id || ''));
   }
 
-  return json_({ success: false, message: 'Action tidak dikenal.', data: [] });
+  return json_({ success: false, message: 'Action tidak dikenal: ' + action, version: API_VERSION, data: [] });
 }
 
 function doPost(e) {
   try {
     if (!e.postData || !e.postData.contents) {
-      return json_({ success: false, message: 'Payload kosong.', data: [] });
+      return json_({ success: false, message: 'Payload kosong.', version: API_VERSION, data: [] });
     }
 
     const payload = JSON.parse(e.postData.contents);
+    const action = normalizeAction_(payload.action || '');
+
+    if (action === 'apiStatus') {
+      return json_(apiStatus_());
+    }
 
     // Aksi publik via POST jika suatu saat dibutuhkan.
-    if (payload.action === 'listPublicArchives') {
+    if (isPublicReadAction_(action)) {
       return json_(listPublicArchives_());
     }
 
     if (payload.token !== API_TOKEN) {
-      return json_({ success: false, message: 'Token tidak valid.', data: [] });
+      if (ALLOW_PUBLIC_FALLBACK_ON_INVALID_TOKEN && action === 'listArchives') {
+        return json_(listPublicArchives_());
+      }
+      return json_({ success: false, message: 'Token tidak valid.', version: API_VERSION, data: [] });
     }
 
-    switch (payload.action) {
+    switch (action) {
       case 'listArchives':
         return json_(listArchives_());
       case 'getArchive':
@@ -96,22 +119,42 @@ function doPost(e) {
       case 'deleteArchive':
         return json_(deleteArchive_(payload.id || ''));
       default:
-        return json_({ success: false, message: 'Action tidak dikenal.', data: [] });
+        return json_({ success: false, message: 'Action tidak dikenal: ' + action, version: API_VERSION, data: [] });
     }
   } catch (err) {
-    return json_({ success: false, message: err.message || String(err), data: [] });
+    return json_({ success: false, message: err.message || String(err), version: API_VERSION, data: [] });
   }
 }
 
 function listArchives_() {
   const rows = readArchiveRows_();
-  return { success: true, message: 'OK', data: rows };
+  return { success: true, message: 'OK', version: API_VERSION, data: rows };
 }
 
 function listPublicArchives_() {
   const rows = readArchiveRows_();
   const publicRows = rows.map(toPublicArchive_);
-  return { success: true, message: 'OK', data: publicRows };
+  return { success: true, message: 'OK', version: API_VERSION, mode: 'public', data: publicRows };
+}
+
+function apiStatus_() {
+  return {
+    success: true,
+    message: 'Endpoint Google Apps Script aktif.',
+    version: API_VERSION,
+    publicEndpoint: 'listPublicArchives',
+    sheetName: SHEET_NAME,
+    data: []
+  };
+}
+
+function normalizeAction_(action) {
+  return String(action || '').trim();
+}
+
+function isPublicReadAction_(action) {
+  const normalized = normalizeAction_(action);
+  return !normalized || normalized === 'listPublicArchives' || normalized === 'publicArchives' || normalized === 'listPublic' || normalized === 'public';
 }
 
 function readArchiveRows_() {

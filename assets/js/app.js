@@ -269,8 +269,10 @@
         if (!payload) {
             const url = new URL(cfg.GAS_WEB_APP_URL);
             url.searchParams.set('action', action);
+            url.searchParams.set('_', String(Date.now()));
+            if (isPublicRead) url.searchParams.set('public', '1');
             if (!isPublicRead) url.searchParams.set('token', cfg.GAS_API_TOKEN);
-            response = await fetch(url.toString(), { method: 'GET', redirect: 'follow' });
+            response = await fetch(url.toString(), { method: 'GET', redirect: 'follow', cache: 'no-store' });
         } else {
             response = await fetch(cfg.GAS_WEB_APP_URL, {
                 method: 'POST',
@@ -294,7 +296,7 @@
         if (!json.success) {
             const message = json.message || 'Proses gagal.';
             if (options.publicRead && /token tidak valid/i.test(message)) {
-                throw new Error('Endpoint publik belum aktif. Perbarui Code.gs di Google Apps Script, lalu Deploy > Manage deployments > Edit > New version > Deploy. Setelah itu refresh halaman GitHub Pages.');
+                throw new Error('Endpoint publik masih belum aktif pada URL Web App yang sedang dipakai. Buka URL Web App + ?action=apiStatus. Jika tidak muncul versi public-endpoint-v3, berarti deployment/URL Apps Script yang aktif belum memakai Code.gs terbaru.');
             }
             throw new Error(message);
         }
