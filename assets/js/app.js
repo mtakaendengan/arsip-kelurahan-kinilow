@@ -220,14 +220,36 @@
     async function loadArchives() {
         try {
             setLoading(true, 'Memuat data arsip...');
-            const action = isLoggedIn() ? 'listArchives' : 'listPublicArchives';
-            const result = await apiRequest(action, null, { publicRead: !isLoggedIn() });
+            const adminMode = isLoggedIn();
+            const action = adminMode ? 'listArchives' : 'listPublicArchives';
+            const result = await apiRequest(action, null, { publicRead: !adminMode });
             archives = Array.isArray(result.data) ? result.data : [];
             currentTablePage = 1;
             renderAll();
             showAlert('Data arsip berhasil dimuat.', 'success', 2200);
         } catch (error) {
-            showAlert(error.message || String(error), 'danger', 0);
+            const message = error.message || String(error);
+
+            // Jika browser masih menyimpan sesi admin lama tetapi token admin tidak cocok,
+            // jangan hentikan akses publik. Keluar dari mode admin lalu muat endpoint publik.
+            if (isLoggedIn() && /token tidak valid/i.test(message)) {
+                try {
+                    localStorage.removeItem('kinilow_auth');
+                    localStorage.removeItem('kinilow_user');
+                    applyAuthUi();
+                    const publicResult = await apiRequest('listPublicArchives', null, { publicRead: true });
+                    archives = Array.isArray(publicResult.data) ? publicResult.data : [];
+                    currentTablePage = 1;
+                    renderAll();
+                    showAlert('Token admin tidak valid atau berubah. Website otomatis kembali ke mode pengunjung dan data publik berhasil dimuat.', 'warning', 6000);
+                    return;
+                } catch (publicError) {
+                    showAlert(publicError.message || String(publicError), 'danger', 0);
+                    return;
+                }
+            }
+
+            showAlert(message, 'danger', 0);
         } finally {
             setLoading(false);
         }
@@ -270,7 +292,11 @@
         }
 
         if (!json.success) {
-            throw new Error(json.message || 'Proses gagal.');
+            const message = json.message || 'Proses gagal.';
+            if (options.publicRead && /token tidak valid/i.test(message)) {
+                throw new Error('Endpoint publik belum aktif. Perbarui Code.gs di Google Apps Script, lalu Deploy > Manage deployments > Edit > New version > Deploy. Setelah itu refresh halaman GitHub Pages.');
+            }
+            throw new Error(message);
         }
         return json;
     }

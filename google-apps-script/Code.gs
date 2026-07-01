@@ -19,7 +19,7 @@ const SHEET_NAME = 'Arsip';
 
 // Jika true, file yang diunggah akan bisa dibuka oleh siapa saja yang memiliki link.
 // Untuk fitur preview publik di GitHub Pages, gunakan true atau atur izin folder/file Google Drive agar dapat dilihat pengunjung.
-const MAKE_FILES_PUBLIC = true;
+const MAKE_FILES_PUBLIC = false;
 
 const HEADERS = [
   'ID Arsip',
