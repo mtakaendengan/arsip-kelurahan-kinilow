@@ -5,35 +5,45 @@
     let archives = [];
     let currentPage = 'dashboard';
     let detailModal = null;
+    let loginModal = null;
+    let previewModal = null;
+    let currentTablePage = 1;
 
     const els = {};
 
     document.addEventListener('DOMContentLoaded', () => {
         collectElements();
         detailModal = new bootstrap.Modal(document.getElementById('detailModal'));
+        loginModal = new bootstrap.Modal(document.getElementById('loginModal'));
+        previewModal = new bootstrap.Modal(document.getElementById('previewModal'));
         bindEvents();
         fillCategorySelects();
-        initAuth();
+        initApp();
     });
 
     function collectElements() {
         Object.assign(els, {
-            loginPage: document.getElementById('loginPage'),
             appShell: document.getElementById('appShell'),
-            authMenu: document.querySelector('[data-auth-menu]'),
-            authActions: document.querySelector('[data-auth-actions]'),
             currentUser: document.querySelector('[data-current-user]'),
             loginForm: document.getElementById('loginForm'),
             loginUsername: document.getElementById('loginUsername'),
             loginPassword: document.getElementById('loginPassword'),
+            btnOpenLogin: document.getElementById('btnOpenLogin'),
             btnLogout: document.getElementById('btnLogout'),
             btnRefresh: document.getElementById('btnRefresh'),
             alertArea: document.getElementById('alertArea'),
+            archivePageSubtitle: document.getElementById('archivePageSubtitle'),
             searchInput: document.getElementById('searchInput'),
             categoryFilter: document.getElementById('categoryFilter'),
             yearFilter: document.getElementById('yearFilter'),
+            pageSizeSelect: document.getElementById('pageSizeSelect'),
+            btnClearFilters: document.getElementById('btnClearFilters'),
+            filterInfo: document.getElementById('filterInfo'),
+            archiveTableHead: document.getElementById('archiveTableHead'),
             archiveTableBody: document.getElementById('archiveTableBody'),
             emptyFilter: document.getElementById('emptyFilter'),
+            paginationSummary: document.getElementById('paginationSummary'),
+            paginationControls: document.getElementById('paginationControls'),
             categorySummaryBody: document.getElementById('categorySummaryBody'),
             latestBody: document.getElementById('latestBody'),
             archiveForm: document.getElementById('archiveForm'),
@@ -51,17 +61,36 @@
             fileRequiredMark: document.getElementById('fileRequiredMark'),
             btnSave: document.getElementById('btnSave'),
             btnResetForm: document.getElementById('btnResetForm'),
-            detailBody: document.getElementById('detailBody')
+            detailBody: document.getElementById('detailBody'),
+            previewFrame: document.getElementById('previewFrame'),
+            previewTitle: document.getElementById('previewTitle'),
+            previewSubtitle: document.getElementById('previewSubtitle'),
+            previewOpenNew: document.getElementById('previewOpenNew')
         });
     }
 
     function bindEvents() {
+        els.btnOpenLogin.addEventListener('click', () => loginModal.show());
         els.loginForm.addEventListener('submit', handleLogin);
         els.btnLogout.addEventListener('click', logout);
         els.btnRefresh.addEventListener('click', loadArchives);
-        els.searchInput.addEventListener('input', renderArchiveTable);
-        els.categoryFilter.addEventListener('change', renderArchiveTable);
-        els.yearFilter.addEventListener('change', renderArchiveTable);
+        els.searchInput.addEventListener('input', () => {
+            currentTablePage = 1;
+            renderArchiveTable();
+        });
+        els.categoryFilter.addEventListener('change', () => {
+            currentTablePage = 1;
+            renderArchiveTable();
+        });
+        els.yearFilter.addEventListener('change', () => {
+            currentTablePage = 1;
+            renderArchiveTable();
+        });
+        els.pageSizeSelect.addEventListener('change', () => {
+            currentTablePage = 1;
+            renderArchiveTable();
+        });
+        els.btnClearFilters.addEventListener('click', clearFilters);
         els.archiveForm.addEventListener('submit', handleArchiveSubmit);
         els.btnResetForm.addEventListener('click', () => {
             resetArchiveForm();
@@ -76,9 +105,23 @@
                 return;
             }
 
+            const pageBtn = event.target.closest('[data-page]');
+            if (pageBtn) {
+                event.preventDefault();
+                currentTablePage = Number(pageBtn.dataset.page) || 1;
+                renderArchiveTable();
+                return;
+            }
+
             const detailBtn = event.target.closest('[data-action="detail"]');
             if (detailBtn) {
-                showDetail(detailBtn.dataset.id);
+                showDetailByIndex(detailBtn.dataset.index);
+                return;
+            }
+
+            const previewBtn = event.target.closest('[data-action="preview"]');
+            if (previewBtn) {
+                showPreviewByIndex(previewBtn.dataset.index);
                 return;
             }
 
@@ -94,21 +137,21 @@
             }
         });
 
+        document.getElementById('previewModal').addEventListener('hidden.bs.modal', () => {
+            els.previewFrame.src = 'about:blank';
+        });
+
         window.addEventListener('hashchange', () => {
             const target = (location.hash || '#dashboard').replace('#', '');
-            if (isLoggedIn()) showPage(target);
+            showPage(target);
         });
     }
 
-    function initAuth() {
-        if (isLoggedIn()) {
-            showAuthenticatedShell();
-            const target = (location.hash || '#dashboard').replace('#', '');
-            showPage(target);
-            loadArchives();
-        } else {
-            showLoginShell();
-        }
+    function initApp() {
+        applyAuthUi();
+        const target = (location.hash || '#dashboard').replace('#', '');
+        showPage(target);
+        loadArchives();
     }
 
     function handleLogin(event) {
@@ -119,9 +162,11 @@
             localStorage.setItem('kinilow_auth', '1');
             localStorage.setItem('kinilow_user', user);
             els.loginForm.reset();
-            showAuthenticatedShell();
+            loginModal.hide();
+            applyAuthUi();
             showPage('dashboard');
             loadArchives();
+            showAlert('Login admin berhasil. Mode pengelolaan aktif.', 'success', 3000);
         } else {
             showAlert('Username atau password salah.', 'danger');
         }
@@ -130,33 +175,37 @@
     function logout() {
         localStorage.removeItem('kinilow_auth');
         localStorage.removeItem('kinilow_user');
-        archives = [];
-        showLoginShell();
+        applyAuthUi();
+        showPage('dashboard');
+        loadArchives();
+        showAlert('Anda keluar dari mode admin. Tampilan kembali ke mode pengunjung.', 'info', 3000);
     }
 
     function isLoggedIn() {
         return localStorage.getItem('kinilow_auth') === '1';
     }
 
-    function showLoginShell() {
-        els.loginPage.classList.remove('d-none');
-        els.appShell.classList.add('d-none');
-        els.authMenu.classList.add('d-none');
-        els.authActions.classList.add('d-none');
-        location.hash = '';
-    }
-
-    function showAuthenticatedShell() {
-        els.loginPage.classList.add('d-none');
-        els.appShell.classList.remove('d-none');
-        els.authMenu.classList.remove('d-none');
-        els.authActions.classList.remove('d-none');
-        els.currentUser.textContent = 'Login: ' + (localStorage.getItem('kinilow_user') || cfg.ADMIN_USERNAME || 'admin');
+    function applyAuthUi() {
+        const admin = isLoggedIn();
+        document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('d-none', !admin));
+        document.querySelectorAll('.public-only').forEach(el => el.classList.toggle('d-none', admin));
+        els.currentUser.classList.toggle('d-none', !admin);
+        els.currentUser.innerHTML = admin ? `<span class="admin-mode-pill"><i class="bi bi-shield-check"></i>Admin: ${escapeHtml(localStorage.getItem('kinilow_user') || cfg.ADMIN_USERNAME || 'admin')}</span>` : '';
+        els.archivePageSubtitle.textContent = admin
+            ? 'Cari, lihat, edit, dan hapus arsip digital.'
+            : 'Cari, filter, dan lihat dokumen arsip digital. Kode/nomor dokumen hanya tersedia untuk admin.';
     }
 
     function showPage(page) {
         const allowed = ['dashboard', 'arsip', 'tambah'];
-        currentPage = allowed.includes(page) ? page : 'dashboard';
+        const requested = allowed.includes(page) ? page : 'dashboard';
+        currentPage = requested;
+
+        if (currentPage === 'tambah' && !isLoggedIn()) {
+            currentPage = 'dashboard';
+            showAlert('Halaman tambah arsip hanya untuk admin. Silakan login terlebih dahulu.', 'warning');
+        }
+
         document.querySelectorAll('.section-page').forEach(section => section.classList.remove('active'));
         document.getElementById('page-' + currentPage).classList.add('active');
         document.querySelectorAll('[data-nav]').forEach(link => {
@@ -171,22 +220,26 @@
     async function loadArchives() {
         try {
             setLoading(true, 'Memuat data arsip...');
-            const result = await apiRequest('listArchives');
+            const action = isLoggedIn() ? 'listArchives' : 'listPublicArchives';
+            const result = await apiRequest(action, null, { publicRead: !isLoggedIn() });
             archives = Array.isArray(result.data) ? result.data : [];
+            currentTablePage = 1;
             renderAll();
-            showAlert('Data arsip berhasil dimuat.', 'success', 2500);
+            showAlert('Data arsip berhasil dimuat.', 'success', 2200);
         } catch (error) {
-            showAlert(error.message || String(error), 'danger');
+            showAlert(error.message || String(error), 'danger', 0);
         } finally {
             setLoading(false);
         }
     }
 
-    async function apiRequest(action, payload) {
+    async function apiRequest(action, payload, options = {}) {
         if (!cfg.GAS_WEB_APP_URL || cfg.GAS_WEB_APP_URL.includes('PASTE_URL')) {
-            throw new Error('URL Google Apps Script belum diisi di assets/js/config.js.');
+            throw new Error('URL Google Apps Script belum diisi di assets/js/config.js. File config.js Bapak tetap dipakai dan tidak perlu diganti.');
         }
-        if (!cfg.GAS_API_TOKEN || cfg.GAS_API_TOKEN.includes('ubah-ini')) {
+
+        const isPublicRead = Boolean(options.publicRead);
+        if (!isPublicRead && (!cfg.GAS_API_TOKEN || cfg.GAS_API_TOKEN.includes('ubah-ini'))) {
             throw new Error('Token API belum diganti/disamakan di assets/js/config.js dan Google Apps Script.');
         }
 
@@ -194,7 +247,7 @@
         if (!payload) {
             const url = new URL(cfg.GAS_WEB_APP_URL);
             url.searchParams.set('action', action);
-            url.searchParams.set('token', cfg.GAS_API_TOKEN);
+            if (!isPublicRead) url.searchParams.set('token', cfg.GAS_API_TOKEN);
             response = await fetch(url.toString(), { method: 'GET', redirect: 'follow' });
         } else {
             response = await fetch(cfg.GAS_WEB_APP_URL, {
@@ -213,7 +266,7 @@
         try {
             json = JSON.parse(text);
         } catch (err) {
-            throw new Error('Respons Google Apps Script tidak berupa JSON. Pastikan URL Web App memakai akhiran /exec dan sudah dideploy.');
+            throw new Error('Respons Google Apps Script tidak berupa JSON. Pastikan URL Web App memakai akhiran /exec dan sudah dideploy ulang.');
         }
 
         if (!json.success) {
@@ -238,46 +291,125 @@
         els.categoryFilter.innerHTML = '<option value="">Semua Kategori</option>' + categories.map(cat => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`).join('');
         els.yearFilter.innerHTML = '<option value="">Semua Tahun</option>' + years.map(year => `<option value="${escapeHtml(year)}">${escapeHtml(year)}</option>`).join('');
 
-        els.categoryFilter.value = oldCategory;
-        els.yearFilter.value = oldYear;
+        if (categories.includes(oldCategory)) els.categoryFilter.value = oldCategory;
+        if (years.includes(oldYear)) els.yearFilter.value = oldYear;
     }
 
-    function renderArchiveTable() {
+    function getFilteredArchives() {
         const keyword = els.searchInput.value.toLowerCase().trim();
         const category = els.categoryFilter.value;
         const year = els.yearFilter.value;
-        const filtered = archives.filter(item => {
-            const haystack = [
-                item['ID Arsip'], item['Tanggal Dokumen'], item['Tahun'], item['Kategori'],
-                item['Nomor Dokumen'], item['Judul Arsip'], item['Deskripsi'], item['Pengunggah'], item['Status']
-            ].join(' ').toLowerCase();
+        const admin = isLoggedIn();
+
+        return archives.filter(item => {
+            const fields = [
+                item['Tanggal Dokumen'], item['Tahun'], item['Kategori'], item['Judul Arsip'],
+                item['Deskripsi'], item['Nama File'], item['Pengunggah'], item['Status']
+            ];
+            if (admin) {
+                fields.push(item['ID Arsip'], item['Nomor Dokumen']);
+            }
+            const haystack = fields.join(' ').toLowerCase();
             return (!keyword || haystack.includes(keyword)) &&
                 (!category || item['Kategori'] === category) &&
                 (!year || item['Tahun'] === year);
         });
+    }
 
-        els.archiveTableBody.innerHTML = filtered.map((item, index) => {
+    function renderArchiveTable() {
+        const admin = isLoggedIn();
+        const filtered = getFilteredArchives();
+        const pageSize = Number(els.pageSizeSelect.value) || 10;
+        const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+        if (currentTablePage > totalPages) currentTablePage = totalPages;
+        if (currentTablePage < 1) currentTablePage = 1;
+
+        const start = (currentTablePage - 1) * pageSize;
+        const pageRows = filtered.slice(start, start + pageSize);
+
+        els.archiveTableHead.innerHTML = admin ? `
+            <tr>
+                <th>No</th><th>Tanggal Dokumen</th><th>Tahun</th><th>Kategori</th><th>Nomor/Kode Dokumen</th><th>Judul Arsip</th><th>Status</th><th>Aksi</th>
+            </tr>` : `
+            <tr>
+                <th>No</th><th>Tanggal Dokumen</th><th>Tahun</th><th>Kategori</th><th>Judul Arsip</th><th>Status</th><th>Aksi</th>
+            </tr>`;
+
+        els.archiveTableBody.innerHTML = pageRows.map((item, index) => {
+            const globalIndex = archives.indexOf(item);
+            const number = start + index + 1;
             const id = item['ID Arsip'] || '';
-            const link = item['Link File'] || '';
-            return `
-                <tr>
-                    <td>${index + 1}</td>
-                    <td>${escapeHtml(item['Tanggal Dokumen'] || '-')}</td>
-                    <td>${escapeHtml(item['Tahun'] || '-')}</td>
-                    <td><span class="badge badge-soft-success">${escapeHtml(item['Kategori'] || '-')}</span></td>
-                    <td>${escapeHtml(item['Nomor Dokumen'] || '-')}</td>
-                    <td class="fw-semibold">${escapeHtml(item['Judul Arsip'] || '-')}</td>
-                    <td><span class="badge text-bg-success">${escapeHtml(item['Status'] || 'Aktif')}</span></td>
-                    <td class="action-buttons">
-                        <button class="btn btn-sm btn-outline-primary" type="button" data-action="detail" data-id="${escapeHtml(id)}" title="Detail"><i class="bi bi-eye"></i></button>
-                        <button class="btn btn-sm btn-outline-warning" type="button" data-action="edit" data-id="${escapeHtml(id)}" title="Edit"><i class="bi bi-pencil-square"></i></button>
-                        ${link ? `<a class="btn btn-sm btn-outline-success" target="_blank" rel="noopener" href="${escapeAttribute(link)}" title="Buka File"><i class="bi bi-box-arrow-up-right"></i></a>` : ''}
-                        <button class="btn btn-sm btn-outline-danger" type="button" data-action="delete" data-id="${escapeHtml(id)}" title="Hapus"><i class="bi bi-trash"></i></button>
-                    </td>
-                </tr>`;
+            const previewUrl = getPreviewUrl(item);
+            const commonCells = `
+                <td>${number}</td>
+                <td>${escapeHtml(item['Tanggal Dokumen'] || '-')}</td>
+                <td>${escapeHtml(item['Tahun'] || '-')}</td>
+                <td><span class="badge badge-soft-success">${escapeHtml(item['Kategori'] || '-')}</span></td>`;
+
+            const actionButtons = `
+                <button class="btn btn-sm btn-outline-primary" type="button" data-action="detail" data-index="${globalIndex}" title="Detail"><i class="bi bi-eye"></i></button>
+                ${previewUrl ? `<button class="btn btn-sm btn-outline-success" type="button" data-action="preview" data-index="${globalIndex}" title="Lihat Dokumen/Gambar"><i class="bi bi-file-earmark-richtext"></i></button>` : ''}
+                ${admin ? `<button class="btn btn-sm btn-outline-warning" type="button" data-action="edit" data-id="${escapeHtml(id)}" title="Edit"><i class="bi bi-pencil-square"></i></button>
+                <button class="btn btn-sm btn-outline-danger" type="button" data-action="delete" data-id="${escapeHtml(id)}" title="Hapus"><i class="bi bi-trash"></i></button>` : ''}`;
+
+            if (admin) {
+                return `<tr>${commonCells}<td>${escapeHtml(item['Nomor Dokumen'] || '-')}</td><td class="fw-semibold">${escapeHtml(item['Judul Arsip'] || '-')}</td><td><span class="badge ${statusBadgeClass(item['Status'])}">${escapeHtml(item['Status'] || 'Aktif')}</span></td><td class="action-buttons">${actionButtons}</td></tr>`;
+            }
+            return `<tr>${commonCells}<td class="fw-semibold">${escapeHtml(item['Judul Arsip'] || '-')}</td><td><span class="badge ${statusBadgeClass(item['Status'])}">${escapeHtml(item['Status'] || 'Aktif')}</span></td><td class="action-buttons">${actionButtons}</td></tr>`;
         }).join('');
 
         els.emptyFilter.classList.toggle('d-none', filtered.length > 0);
+        els.filterInfo.textContent = filtered.length
+            ? `Menampilkan ${pageRows.length} dari ${filtered.length} data hasil filter. Total data: ${archives.length}.`
+            : `Tidak ada data yang sesuai. Total data: ${archives.length}.`;
+        renderPagination(filtered.length, pageSize, totalPages);
+    }
+
+    function renderPagination(totalRows, pageSize, totalPages) {
+        const from = totalRows ? ((currentTablePage - 1) * pageSize) + 1 : 0;
+        const to = Math.min(totalRows, currentTablePage * pageSize);
+        els.paginationSummary.textContent = totalRows
+            ? `Menampilkan ${from}-${to} dari ${totalRows} data | Halaman ${currentTablePage} dari ${totalPages}`
+            : 'Tidak ada data untuk ditampilkan.';
+
+        const buttons = [];
+        buttons.push(pageButton('Sebelumnya', currentTablePage - 1, currentTablePage === 1));
+
+        const pages = buildVisiblePages(currentTablePage, totalPages);
+        pages.forEach(page => {
+            if (page === '...') {
+                buttons.push('<li class="page-item disabled"><span class="page-link">...</span></li>');
+            } else {
+                buttons.push(pageButton(String(page), page, false, page === currentTablePage));
+            }
+        });
+
+        buttons.push(pageButton('Berikutnya', currentTablePage + 1, currentTablePage === totalPages));
+        els.paginationControls.innerHTML = buttons.join('');
+    }
+
+    function buildVisiblePages(current, total) {
+        if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+        const pages = [1];
+        if (current > 4) pages.push('...');
+        const start = Math.max(2, current - 1);
+        const end = Math.min(total - 1, current + 1);
+        for (let i = start; i <= end; i++) pages.push(i);
+        if (current < total - 3) pages.push('...');
+        pages.push(total);
+        return pages;
+    }
+
+    function pageButton(label, page, disabled = false, active = false) {
+        return `<li class="page-item ${disabled ? 'disabled' : ''} ${active ? 'active' : ''}"><a class="page-link" href="#" data-page="${page}">${label}</a></li>`;
+    }
+
+    function clearFilters() {
+        els.searchInput.value = '';
+        els.categoryFilter.value = '';
+        els.yearFilter.value = '';
+        currentTablePage = 1;
+        renderArchiveTable();
     }
 
     function renderDashboard() {
@@ -307,6 +439,11 @@
 
     async function handleArchiveSubmit(event) {
         event.preventDefault();
+        if (!isLoggedIn()) {
+            showAlert('Aksi tambah/edit hanya untuk admin.', 'danger');
+            return;
+        }
+
         const isEdit = Boolean(els.archiveId.value);
         const file = els.fileArsip.files[0] || null;
 
@@ -381,6 +518,10 @@
     }
 
     function startEdit(id) {
+        if (!isLoggedIn()) {
+            showAlert('Edit arsip hanya untuk admin.', 'danger');
+            return;
+        }
         const item = archives.find(row => String(row['ID Arsip']) === String(id));
         if (!item) {
             showAlert('Arsip tidak ditemukan.', 'danger');
@@ -404,6 +545,10 @@
     }
 
     async function deleteArchive(id) {
+        if (!isLoggedIn()) {
+            showAlert('Hapus arsip hanya untuk admin.', 'danger');
+            return;
+        }
         if (!confirm('Arsip akan ditandai sebagai Terhapus. Lanjutkan?')) return;
         try {
             setLoading(true, 'Menghapus arsip...');
@@ -417,30 +562,53 @@
         }
     }
 
-    function showDetail(id) {
-        const item = archives.find(row => String(row['ID Arsip']) === String(id));
+    function showDetailByIndex(indexValue) {
+        const item = archives[Number(indexValue)];
         if (!item) {
             showAlert('Arsip tidak ditemukan.', 'danger');
             return;
         }
-        const link = item['Link File'] || '';
+
+        const admin = isLoggedIn();
+        const previewUrl = getPreviewUrl(item);
         els.detailBody.innerHTML = `
             <dl class="row mb-0">
-                ${detailRow('ID Arsip', item['ID Arsip'])}
-                ${detailRow('Tanggal Input', item['Tanggal Input'])}
+                ${admin ? detailRow('ID Arsip', item['ID Arsip']) : ''}
                 ${detailRow('Tanggal Dokumen', item['Tanggal Dokumen'])}
                 ${detailRow('Tahun', item['Tahun'])}
                 ${detailRow('Kategori', item['Kategori'])}
-                ${detailRow('Nomor Dokumen', item['Nomor Dokumen'])}
+                ${admin ? detailRow('Nomor/Kode Dokumen', item['Nomor Dokumen']) : ''}
                 ${detailRow('Judul Arsip', item['Judul Arsip'])}
                 ${detailRow('Deskripsi', item['Deskripsi'])}
                 ${detailRow('Nama File', item['Nama File'])}
                 ${detailRow('Pengunggah', item['Pengunggah'])}
                 ${detailRow('Status', item['Status'])}
                 <dt class="col-sm-4">File</dt>
-                <dd class="col-sm-8">${link ? `<a class="btn btn-sm btn-success" href="${escapeAttribute(link)}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right me-1"></i>Buka File</a>` : '-'}</dd>
+                <dd class="col-sm-8">${previewUrl ? `<button class="btn btn-sm btn-success" type="button" data-action="preview" data-index="${Number(indexValue)}"><i class="bi bi-file-earmark-richtext me-1"></i>Lihat Dokumen/Gambar</button>` : '-'}</dd>
             </dl>`;
         detailModal.show();
+    }
+
+    function showPreviewByIndex(indexValue) {
+        const item = archives[Number(indexValue)];
+        if (!item) {
+            showAlert('File arsip tidak ditemukan.', 'danger');
+            return;
+        }
+        const previewUrl = getPreviewUrl(item);
+        if (!previewUrl) {
+            showAlert('File arsip belum memiliki URL preview.', 'warning');
+            return;
+        }
+        els.previewTitle.textContent = item['Judul Arsip'] || 'Preview Dokumen';
+        els.previewSubtitle.textContent = item['Nama File'] || '';
+        els.previewFrame.src = previewUrl;
+        els.previewOpenNew.href = previewUrl;
+        previewModal.show();
+    }
+
+    function getPreviewUrl(item) {
+        return item['Preview URL'] || item['Link Preview'] || item['Link File'] || '';
     }
 
     function detailRow(label, value) {
@@ -472,9 +640,13 @@
         }
     }
 
+    function statusBadgeClass(status) {
+        return String(status || '').toLowerCase() === 'diarsipkan' ? 'text-bg-secondary' : 'text-bg-success';
+    }
+
     function showAlert(message, type = 'info', timeout = 4500) {
         const id = 'alert-' + Date.now();
-        els.alertArea.innerHTML = `<div id="${id}" class="alert alert-${type} alert-dismissible fade show" role="alert">${escapeHtml(message)}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>`;
+        els.alertArea.innerHTML = `<div id="${id}" class="alert alert-${type} alert-dismissible fade show" role="alert">${escapeHtml(message)}<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button></div>`;
         if (timeout > 0) {
             setTimeout(() => {
                 const alert = document.getElementById(id);
@@ -494,9 +666,5 @@
             .replaceAll('>', '&gt;')
             .replaceAll('"', '&quot;')
             .replaceAll("'", '&#039;');
-    }
-
-    function escapeAttribute(value) {
-        return escapeHtml(value).replaceAll('`', '&#096;');
     }
 })();

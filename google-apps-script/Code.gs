@@ -1,23 +1,25 @@
 /**
  * Google Apps Script Backend untuk Arsip Digital Kelurahan Kinilow.
  *
+ * Update fitur:
+ * - listPublicArchives: data publik tanpa login/token.
+ * - Data publik tidak mengirim ID Arsip, Nomor/Kode Dokumen, File ID, dan Link File mentah.
+ * - Preview URL dibuat dari File ID agar pengunjung dapat melihat dokumen/gambar yang diizinkan oleh Google Drive.
+ *
  * Cara pakai singkat:
- * 1. Buat Google Sheet baru untuk database arsip.
- * 2. Buat folder Google Drive sebagai folder utama penyimpanan arsip.
- * 3. Isi SPREADSHEET_ID dan ROOT_FOLDER_ID di bawah.
- * 4. Samakan API_TOKEN dengan GAS_API_TOKEN di config/app.php.
- * 5. Jalankan fungsi setup() sekali dari editor Apps Script.
- * 6. Deploy sebagai Web App dengan akses sesuai kebutuhan.
+ * 1. Isi SPREADSHEET_ID, ROOT_FOLDER_ID, dan API_TOKEN sesuai project Bapak.
+ * 2. Jalankan setup() sekali jika sheet belum pernah dibuat.
+ * 3. Deploy ulang sebagai Web App.
  */
 
-const SPREADSHEET_ID = 'PASTE_ID_GOOGLE_SHEET_DI_SINI';
-const ROOT_FOLDER_ID = 'PASTE_ID_FOLDER_GOOGLE_DRIVE_DI_SINI';
-const API_TOKEN = 'kinilow-token-ubah-ini';
+const SPREADSHEET_ID = '1u1ft8Aj1tkFxz10J0SbA4k02Yc98-Eo00sipa3qSXxc';
+const ROOT_FOLDER_ID = '1WcPMEygKzkQ7itbxaTjEoLfzBf7R4beT';
+const API_TOKEN = 'kinilow-token-9xK27mPq2026';
 const SHEET_NAME = 'Arsip';
 
 // Jika true, file yang diunggah akan bisa dibuka oleh siapa saja yang memiliki link.
-// Jika false, akses file mengikuti izin folder/akun Google Drive.
-const MAKE_FILES_PUBLIC = false;
+// Untuk fitur preview publik di GitHub Pages, gunakan true atau atur izin folder/file Google Drive agar dapat dilihat pengunjung.
+const MAKE_FILES_PUBLIC = true;
 
 const HEADERS = [
   'ID Arsip',
@@ -42,8 +44,14 @@ function setup() {
 }
 
 function doGet(e) {
-  const action = (e.parameter.action || 'listArchives').trim();
-  const token = e.parameter.token || '';
+  const action = ((e && e.parameter && e.parameter.action) || 'listPublicArchives').trim();
+
+  // Aksi publik: tidak butuh token dan tidak mengirim kode/nomor dokumen.
+  if (action === 'listPublicArchives') {
+    return json_(listPublicArchives_());
+  }
+
+  const token = (e && e.parameter && e.parameter.token) || '';
   if (token !== API_TOKEN) {
     return json_({ success: false, message: 'Token tidak valid.', data: [] });
   }
@@ -66,6 +74,12 @@ function doPost(e) {
     }
 
     const payload = JSON.parse(e.postData.contents);
+
+    // Aksi publik via POST jika suatu saat dibutuhkan.
+    if (payload.action === 'listPublicArchives') {
+      return json_(listPublicArchives_());
+    }
+
     if (payload.token !== API_TOKEN) {
       return json_({ success: false, message: 'Token tidak valid.', data: [] });
     }
@@ -90,18 +104,46 @@ function doPost(e) {
 }
 
 function listArchives_() {
+  const rows = readArchiveRows_();
+  return { success: true, message: 'OK', data: rows };
+}
+
+function listPublicArchives_() {
+  const rows = readArchiveRows_();
+  const publicRows = rows.map(toPublicArchive_);
+  return { success: true, message: 'OK', data: publicRows };
+}
+
+function readArchiveRows_() {
   const sheet = getOrCreateSheet_();
   ensureHeaders_(sheet);
   const values = sheet.getDataRange().getValues();
   if (values.length <= 1) {
-    return { success: true, message: 'OK', data: [] };
+    return [];
   }
 
   const headers = values[0];
-  const rows = values.slice(1).map(rowToObject_(headers)).filter(item => item['Status'] !== 'Terhapus');
+  const rows = values.slice(1)
+    .map(rowToObject_(headers))
+    .filter(item => String(item['Status'] || '').toLowerCase() !== 'terhapus');
 
   rows.sort((a, b) => String(b['Tanggal Input']).localeCompare(String(a['Tanggal Input'])));
-  return { success: true, message: 'OK', data: rows };
+  return rows;
+}
+
+function toPublicArchive_(item) {
+  const fileId = item['File ID'] || extractFileId_(item['Link File'] || '');
+  return {
+    'Tanggal Dokumen': item['Tanggal Dokumen'] || '',
+    'Tahun': item['Tahun'] || '',
+    'Kategori': item['Kategori'] || '',
+    'Judul Arsip': item['Judul Arsip'] || '',
+    'Deskripsi': item['Deskripsi'] || '',
+    'Nama File': item['Nama File'] || '',
+    'Pengunggah': item['Pengunggah'] || '',
+    'Status': item['Status'] || 'Aktif',
+    'Preview URL': fileId ? buildPreviewUrl_(fileId) : ''
+  };
 }
 
 function getArchive_(id) {
@@ -143,7 +185,7 @@ function addArchive_(payload) {
   ];
 
   sheet.appendRow(row);
-  return { success: true, message: 'Arsip berhasil disimpan.', data: { id: id, fileUrl: createdFile.url } };
+  return { success: true, message: 'Arsip berhasil disimpan.', data: { id: id, fileUrl: createdFile.url, previewUrl: buildPreviewUrl_(createdFile.id) } };
 }
 
 function editArchive_(payload) {
@@ -189,7 +231,7 @@ function editArchive_(payload) {
 
   const rowValues = HEADERS.map(header => updated[header] || '');
   sheet.getRange(found.rowNumber, 1, 1, HEADERS.length).setValues([rowValues]);
-  return { success: true, message: 'Arsip berhasil diperbarui.', data: { id: id } };
+  return { success: true, message: 'Arsip berhasil diperbarui.', data: { id: id, previewUrl: fileId ? buildPreviewUrl_(fileId) : '' } };
 }
 
 function deleteArchive_(id) {
@@ -291,6 +333,19 @@ function buildArchiveId_() {
 
 function sanitizeFolderName_(name) {
   return String(name).replace(/[\\/:*?"<>|]/g, '-').trim() || 'Lainnya';
+}
+
+function buildPreviewUrl_(fileId) {
+  return 'https://drive.google.com/file/d/' + encodeURIComponent(fileId) + '/preview';
+}
+
+function extractFileId_(url) {
+  const text = String(url || '');
+  const fileMatch = text.match(/\/d\/([^/]+)/);
+  if (fileMatch && fileMatch[1]) return fileMatch[1];
+  const idMatch = text.match(/[?&]id=([^&]+)/);
+  if (idMatch && idMatch[1]) return idMatch[1];
+  return '';
 }
 
 function formatDate_(date) {
